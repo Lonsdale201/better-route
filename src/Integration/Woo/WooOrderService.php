@@ -250,7 +250,9 @@ final class WooOrderService
                 && method_exists($order, 'payment_complete')
                 && ($isCreate || (method_exists($order, 'needs_payment') && $order->needs_payment()))
             ) {
-                $order->payment_complete();
+                if ($order->payment_complete() === false) {
+                    throw new ApiException('WooCommerce could not complete payment.', 500, 'woo_payment_complete_failed');
+                }
             }
         } catch (\WC_Data_Exception $exception) {
             // WooCommerce CRUD setters signal invalid input via WC_Data_Exception;

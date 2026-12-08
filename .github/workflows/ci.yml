@@ -75,13 +75,21 @@ jobs:
         run: composer cs-check
 
   woo-smoke:
-    name: Woo runtime (PHP ${{ matrix.php }})
+    name: Woo runtime (PHP ${{ matrix.php }})${{ matrix.suffix }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         php: ['8.3', '8.5']
+        wordpress: ['6.9.4', '7.2']
+        include:
+          - wordpress: '6.9.4'
+            woocommerce: '10.9.4'
+            suffix: ''
+          - wordpress: '7.2'
+            woocommerce: '11.3.1'
+            suffix: ' / WP 7.2'
     services:
       mysql:
         image: mysql:8.4
@@ -104,6 +112,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           extensions: mysqli, mbstring, dom
+          ini-values: memory_limit=768M
           coverage: none
           tools: composer:v2, wp-cli
       - name: Install library dependencies
@@ -117,16 +126,25 @@ jobs:
           php tests/openapi/export.php "$RUNNER_TEMP/better-route-openapi.json"
       - name: Install disposable WordPress and WooCommerce
         run: |
-          wp core download --path="$WP_PATH" --version=6.9.4
+          wp core download --path="$WP_PATH" --version='${{ matrix.wordpress }}'
           wp config create --path="$WP_PATH" --dbname=better_route_fixture --dbuser=root --dbpass=fixture_root --dbhost=127.0.0.1:3306
           wp core install --path="$WP_PATH" --url=http://localhost --title='Better Route fixture' --admin_user=fixture_admin --admin_password=fixture_admin_local --admin_email=fixture@example.invalid --skip-email
-          wp plugin install woocommerce --path="$WP_PATH" --version=10.9.4 --activate
-      - name: Validate services and analytics in HPOS and CPT modes
+          wp plugin install woocommerce --path="$WP_PATH" --version='${{ matrix.woocommerce }}' --activate
+      - name: Verify REST, native storefront, services and analytics in HPOS and CPT modes
         run: |
+          BR_CORS_WP_PATH="$WP_PATH" php -S 127.0.0.1:18772 tests/smoke/cors-server.php > "$RUNNER_TEMP/cors-http.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          python tests/smoke/cors-http.py http://127.0.0.1:18772 '${{ matrix.wordpress }}'
+          product_id=$(wp eval '$product = new WC_Product_Simple(); $product->set_name("Store API fixture"); $product->set_regular_price("0"); $product->set_virtual(true); echo $product->save();' --path="$WP_PATH")
           wp eval "require '$GITHUB_WORKSPACE/tests/smoke/ownership-smoke.php';" --path="$WP_PATH"
           for mode in yes no; do
+            wp wc hpos sync --path="$WP_PATH"
             wp option update woocommerce_custom_orders_table_enabled "$mode" --path="$WP_PATH"
             wp eval 'WC_Install::create_tables();' --path="$WP_PATH"
+            actual_mode=$(wp option get woocommerce_custom_orders_table_enabled --path="$WP_PATH")
+            test "$actual_mode" = "$mode"
+            python tests/smoke/store-api-http.py http://127.0.0.1:18772 '${{ matrix.woocommerce }}' "$product_id"
             export BR_OPENAPI_SAMPLE_DIR="$RUNNER_TEMP/better-route-openapi-samples"
             wp eval "require '$GITHUB_WORKSPACE/tests/smoke/woo-services-smoke.php';" --path="$WP_PATH"
             wp eval "require '$GITHUB_WORKSPACE/tests/smoke/woo-analytics-smoke.php';" --path="$WP_PATH"

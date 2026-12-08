@@ -8,6 +8,9 @@ use InvalidArgumentException;
 
 final class CorsPolicy
 {
+    /** @var list<string> */
+    private readonly array $allowedOrigins;
+
     /**
      * @param list<string> $allowedOrigins
      * @param list<string> $allowedMethods
@@ -15,7 +18,7 @@ final class CorsPolicy
      * @param list<string> $exposedHeaders
      */
     public function __construct(
-        private readonly array $allowedOrigins,
+        array $allowedOrigins,
         private readonly array $allowedMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         private readonly array $allowedHeaders = [
             'Authorization',
@@ -40,7 +43,8 @@ final class CorsPolicy
         // A wildcard origin with credentials would reflect ANY origin back with
         // Access-Control-Allow-Credentials: true, defeating the same-origin
         // policy for authenticated endpoints. Refuse the combination outright.
-        if ($allowCredentials && in_array('*', $allowedOrigins, true)) {
+        $this->allowedOrigins = array_map(trim(...), $allowedOrigins);
+        if ($allowCredentials && in_array('*', $this->allowedOrigins, true)) {
             throw new InvalidArgumentException(
                 'CORS wildcard origin ("*") cannot be combined with credentials. '
                 . 'List explicit allowed origins when allowCredentials is enabled.'
@@ -92,20 +96,11 @@ final class CorsPolicy
 
     private function allowedOriginFor(?string $origin): ?string
     {
-        $origins = array_values(array_filter(
-            array_map(static fn (string $value): string => trim($value), $this->allowedOrigins),
-            static fn (string $value): bool => $value !== ''
-        ));
-
-        if ($origin === null || $origin === '') {
-            return in_array('*', $origins, true) && !$this->allowCredentials ? '*' : null;
+        if (in_array('*', $this->allowedOrigins, true)) {
+            return '*';
         }
 
-        if (in_array('*', $origins, true)) {
-            return $this->allowCredentials ? $origin : '*';
-        }
-
-        return in_array($origin, $origins, true) ? $origin : null;
+        return $origin !== null && in_array($origin, $this->allowedOrigins, true) ? $origin : null;
     }
 
     /**
@@ -139,7 +134,8 @@ final class CorsPolicy
         $parts = parse_url($origin);
         if (!is_array($parts)
             || !isset($parts['scheme'], $parts['host'])
-            || isset($parts['user'], $parts['pass'], $parts['query'], $parts['fragment'])
+            || isset($parts['user']) || isset($parts['pass'])
+            || isset($parts['query']) || isset($parts['fragment'])
             || (isset($parts['path']) && $parts['path'] !== '' && $parts['path'] !== '/')
         ) {
             throw new InvalidArgumentException(sprintf('Invalid CORS origin: %s', $origin));

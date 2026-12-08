@@ -50,6 +50,28 @@ final class RegressionFixesTest extends TestCase
         self::assertSame('10.0.0.5', $resolver->resolve());
     }
 
+    public function testCorsOriginConfigurationIsValidatedAfterTrimming(): void
+    {
+        $policy = new CorsPolicy([' https://client.example '], allowCredentials: true);
+        self::assertSame('https://client.example', $policy->headersFor('https://client.example')['Access-Control-Allow-Origin']);
+
+        $this->expectException(InvalidArgumentException::class);
+        new CorsPolicy([' * '], allowCredentials: true);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('nonOriginUrls')]
+    public function testCorsRejectsUrlComponentsOutsideTheOrigin(string $url): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new CorsPolicy([$url]);
+    }
+
+    /** @return list<array{string}> */
+    public static function nonOriginUrls(): array
+    {
+        return [['https://user@client.example'], ['https://client.example?q=1'], ['https://client.example#part']];
+    }
+
     public function testCorsRejectsWildcardOriginWithCredentials(): void
     {
         $this->expectException(InvalidArgumentException::class);

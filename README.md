@@ -20,7 +20,7 @@ A thin PHP 8.3+ REST routing and resource library for WordPress.
 
 Built for headless and integration-heavy projects where you want a stable, versioned API contract on top of WP.
 
-Version 2.0 requires PHP 8.3+. The [1.1.3 security maintenance release](https://github.com/Lonsdale201/better-route/releases/tag/v1.1.3) retains PHP 8.1 compatibility and includes the same ownership fix. Static analysis uses WordPress 6.9 and WooCommerce 10.9 stubs. WooCommerce is optional. CI tests PHP 8.3–8.5 and runs WordPress 6.9.4 / WooCommerce 10.9.4 service, Analytics, ownership and wire-schema checks on PHP 8.3/8.5 in HPOS and CPT modes. This does not establish every runtime/version combination.
+Version 2.1 requires PHP 8.3+. The [1.1.3 security maintenance release](https://github.com/Lonsdale201/better-route/releases/tag/v1.1.3) retains PHP 8.1 compatibility and includes the same ownership fix. Static analysis uses WordPress 6.9 and WooCommerce 10.9 stubs. WooCommerce is optional. CI tests PHP 8.3–8.5. WordPress 6.9.4 / WooCommerce 10.9.4 and WordPress 7.2 / WooCommerce 11.3.1 run Store API, merchant service, Analytics and wire-schema checks with HPOS and CPT.
 
 ## What It Gives You
 
@@ -59,7 +59,7 @@ Version 2.0 requires PHP 8.3+. The [1.1.3 security maintenance release](https://
 Published on [Packagist](https://packagist.org/packages/better-route/better-route) — install with Composer:
 
 ```bash
-composer require better-route/better-route:^2.0
+composer require better-route/better-route:^2.1
 composer check-platform-reqs --no-dev
 ```
 
@@ -132,6 +132,25 @@ add_action('rest_api_init', function () {
     $router->register();
 });
 ```
+
+### Per-endpoint response processing (WordPress 7.2+)
+
+Use `dataProcessing()` to configure WordPress response processing for a single
+HTTP method on a route. Omit it to keep WordPress defaults. Pass a boolean for
+all three features, or set individual boolean options:
+
+```php
+$router->get('/status', static fn (): array => ['ok' => true])
+    ->publicRoute()
+    ->dataProcessing(['links' => false]);
+```
+
+`fields` controls core's `_fields` filtering, `embed` controls `_embed`, and
+`links` controls serialization of response links. Disabling links also disables
+embedding. Partial settings inherit the remaining core options. A later call
+on the same handler replaces its settings. On earlier WordPress versions the
+dispatcher uses the existing core behavior. Return only data the caller may
+read, including when field filtering is disabled.
 
 ## Resource DSL Examples
 
@@ -266,7 +285,10 @@ writers modify the same record.
 
 Attach CORS middleware before `Router::register()`. The WordPress bridge handles
 preflight before the route callback and replaces WordPress core CORS headers for
-matched routes, so the configured allowlist remains authoritative. Origins,
+matched endpoints. GET and POST on the same path can use different policies.
+On WordPress 7.2+, the final allowed methods are the intersection of the
+endpoint policy and the methods WordPress sends after `rest_allowed_cors_methods`.
+An empty intersection omits that header. Earlier WordPress releases use the endpoint policy. Origins,
 methods, and header names are validated against response-header injection.
 
 ### Cache / conditional reads
@@ -457,7 +479,51 @@ than incorrectly requiring RFC3339 offsets.
 ## WooCommerce HPOS Integration (Optional)
 
 The library can register WooCommerce routes as an optional integration layer.  
-This is **extra support** and does not affect non-Woo projects.
+It exposes merchant operations under the application's own namespace.
+
+For shopper-facing product, cart and checkout flows, use WooCommerce's native
+`/wc/store/v1` endpoints. The Store API owns its guest cart session, cart
+tokens, nonces, CORS headers and checkout lifecycle. Keep cart tokens scoped
+to shopper operations. A headless client can read `GET /wc/store/v1/cart` and
+send the returned `Cart-Token` on subsequent cart and checkout requests.
+WooCommerce 11.3.1 restricts credentialed cross-origin requests to explicitly
+allowed origins. See the [Store API guide](https://developer.woocommerce.com/docs/apis/store-api/)
+and [cart-token documentation](https://developer.woocommerce.com/docs/apis/store-api/cart-tokens/).
+
+### Extend the native Store API cart
+
+Register a unique extension namespace before the REST endpoints are served. The
+example adds a gift option under `extensions.acme-gifts` in the cart response.
+
+```php
+use BetterRoute\Integration\Woo\StoreApiCartExtension;
+
+add_action('rest_api_init', static function (): void {
+    StoreApiCartExtension::register(
+        namespace: 'acme-gifts',
+        data: static fn (): array => ['gift' => (bool) WC()->session->get('acme_gift', false)],
+        schema: static fn (): array => ['gift' => ['type' => 'boolean', 'readonly' => true]],
+        update: static function (array $data): void {
+            if (isset($data['gift']) && is_bool($data['gift'])) {
+                WC()->session->set('acme_gift', $data['gift']);
+            }
+        }
+    );
+}, 5);
+```
+
+Send `{"namespace":"acme-gifts","data":{"gift":true}}` to
+`POST /wc/store/v1/cart/extensions` with the shopper's Store API nonce or Cart-Token.
+Omitting the update callback registers only response data. WooCommerce supplies
+the cart session and recalculates totals after an update. The callback receives
+an empty array if the request omits `data`. Validate shopper input and expose
+only fields that belong in the shopper's cart response.
+
+Registration returns `true` on success, `false` when the Store API is unavailable,
+or a `WP_Error` if the namespace is invalid or WooCommerce rejects registration. Use a distinct namespace
+per extension because WooCommerce keys callbacks by namespace.
+
+### Register merchant endpoints
 
 ```php
 use BetterRoute\BetterRoute;
@@ -669,7 +735,7 @@ HTTP HEAD and inline 204/304 responses have no documented response body.
 
 GitHub CI runs for pull requests to `main` and again after a push to `main`.
 The quality matrix covers PHP 8.3, 8.4 and 8.5; the native WP/Woo jobs cover PHP
-8.3 and 8.5 with HPOS and CPT. All six checks are required before merging.
+8.3 and 8.5 with HPOS and CPT.
 Jobs use Ubuntu 24.04, bounded timeouts, a read-only repository token and
 Node.js 24 Actions pinned to full commit SHAs. Dependabot proposes weekly Action
 updates. Develop through short-lived PR branches; merged branches are deleted.
@@ -683,9 +749,11 @@ python -m pip install -r tests/openapi/requirements.txt
 python tests/openapi/validate.py /tmp/better-route-openapi.json
 ```
 
-The CI workflow also installs disposable WordPress 6.9.4 / WooCommerce 10.9.4 and runs
-the service/Analytics smoke suites on PHP 8.3 and 8.5, with HPOS and CPT storage.
-Both runtime jobs validate synthetic native responses against the exported schemas.
+The CI workflow installs disposable WordPress 6.9.4 / WooCommerce 10.9.4 and
+WordPress 7.2 / WooCommerce 11.3.1 sites. Each runs the service and Analytics
+suites and validates synthetic native responses against the exported schemas.
+HTTP tests cover REST response processing, CORS, Store API shopping carts,
+guest checkout with a free virtual product and guest order retrieval.
 `BR_OPENAPI_SAMPLE_DIR` optionally captures smoke-only samples outside the webroot;
 use it exclusively with disposable synthetic data. A separate OpenAPI job validates
 empty exports, CPT/table CRUD, authentication contracts and positive/negative inputs.
@@ -706,7 +774,7 @@ using native WordPress Application Passwords.
 
 ## Current Status
 
-Version 2.0.0, PHP 8.3+. See [migration guidance](MIGRATING.md) before updating an existing deployment, especially one using ownership policies, idempotency, custom customer roles or middleware-authenticated WordPress users.
+Version 2.1.0, PHP 8.3+. See [migration guidance](MIGRATING.md) before updating an existing deployment, especially one using ownership policies, idempotency, custom customer roles or middleware-authenticated WordPress users.
 
 ### PHP 8.3 hardening
 
@@ -729,6 +797,15 @@ performance improvement is claimed. JSON decoding remains a single parse rather
 than adding a redundant `json_validate()` call before `json_decode()`.
 
 ## Changelog
+
+### 2.1.0 — 2026-12-09
+
+- Register native Store API cart extension data and an optional update callback with `StoreApiCartExtension::register()`.
+- Configure WordPress 7.2 REST response processing per endpoint with `dataProcessing()`.
+- Respect WordPress 7.2 CORS method filters and bind policies to the selected handler, including overlapping routes and preflight requests.
+- Validate configured CORS origins consistently, including wildcard origins used with credentials.
+- Surface a WooCommerce payment-completion failure to callers of `set_paid`. Check the order and payment provider before retrying.
+- Cover native WooCommerce Store API carts and checkout alongside the existing merchant CRUD and analytics checks.
 
 ### 2.0.0 — 2026-10-20
 

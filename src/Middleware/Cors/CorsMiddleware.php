@@ -8,9 +8,9 @@ use BetterRoute\Http\ApiException;
 use BetterRoute\Http\RequestContext;
 use BetterRoute\Http\Response;
 use BetterRoute\Middleware\MiddlewareInterface;
-use BetterRoute\Middleware\WordPressRouteMiddlewareInterface;
+use BetterRoute\Middleware\WordPressEndpointMiddlewareInterface;
 
-final class CorsMiddleware implements MiddlewareInterface, WordPressRouteMiddlewareInterface
+final class CorsMiddleware implements MiddlewareInterface, WordPressEndpointMiddlewareInterface
 {
     public function __construct(
         private readonly CorsPolicy $policy,
@@ -40,6 +40,12 @@ final class CorsMiddleware implements MiddlewareInterface, WordPressRouteMiddlew
     public function registerWordPressRoute(string $namespace, string $route): void
     {
         WordPressCorsBridge::register($namespace, $route, $this);
+    }
+
+    #[\Override]
+    public function registerWordPressEndpoint(string $namespace, string $route, \Closure $callback): void
+    {
+        WordPressCorsBridge::register($namespace, $route, $this, $callback);
     }
 
     /** @return array<string, string> */
