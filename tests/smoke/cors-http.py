@@ -72,4 +72,20 @@ for path, client in [("/overlap/fixed", "reader"), ("/overlap/other", "writer"),
 for verb in ["GET", "OPTIONS"]:
     _, headers = request(verb, "/mixed/fixed?policy=expand", "reader", "GET" if verb == "OPTIONS" else None)
     assert "DELETE" in headers["Access-Control-Allow-Methods"], (verb, headers)
-print(f"PASS CORS HTTP contracts on WordPress {version}")
+def response(path, method="GET"):
+    with urlopen(Request(base + path, method=method), timeout=15) as result:
+        return json.load(result)
+
+
+for verb, extra in [("GET", modern), ("POST", False)]:
+    filtered = response("/processing?_fields=ok", verb)
+    assert filtered["ok"] is True and ("extra" in filtered) == extra, (version, verb, filtered)
+for path, verb, links, embed in [
+    ("/default-links", "GET", True, True),
+    ("/processing", "GET", not modern, not modern),
+    ("/processing", "POST", True, not modern),
+    ("/no-links", "GET", not modern, not modern),
+]:
+    payload = response(path + "?_embed=related", verb)
+    assert ("_links" in payload, "_embedded" in payload) == (links, embed), (version, path, verb, payload)
+print(f"PASS CORS and data processing HTTP contracts on WordPress {version}")

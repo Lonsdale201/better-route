@@ -239,6 +239,23 @@ final class Router
 
     /**
      * @internal used by RouteBuilder
+     * @param bool|array{fields?: bool, embed?: bool, links?: bool} $settings
+     */
+    public function setRouteDataProcessing(int $routeIndex, bool|array $settings): void
+    {
+        $route = $this->routes[$routeIndex] ?? throw new InvalidArgumentException('Invalid route index.');
+        if (is_array($settings)) {
+            foreach ($settings as $key => $value) {
+                if (!in_array($key, ['fields', 'embed', 'links'], true) || !is_bool($value)) {
+                    throw new InvalidArgumentException('Data processing accepts only boolean fields, embed and links options.');
+                }
+            }
+        }
+        $this->routes[$routeIndex] = $route->withDataProcessing($settings);
+    }
+
+    /**
+     * @internal used by RouteBuilder
      */
     public function setRoutePermission(int $routeIndex, callable $permissionCallback): void
     {

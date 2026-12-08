@@ -41,11 +41,41 @@ add_action('rest_api_init', static function (): void {
     (new CorsMiddleware(new CorsPolicy(['https://reader.example'], ['GET', 'OPTIONS'])))
         ->registerWordPressRoute('br-smoke/v1', '/legacy');
     $router->get('/plain', static fn (): array => ['ok' => true, 'extra' => 1])->publicRoute();
+    $linked = static function (): WP_REST_Response {
+        $response = new WP_REST_Response(['ok' => true, 'extra' => 1]);
+        $response->add_link('related', rest_url('br-smoke/v1/plain'), ['embeddable' => true]);
+        return $response;
+    };
+    $router->get('/processing', $linked)->dataProcessing(false)->publicRoute();
+    $router->post('/processing', $linked)->dataProcessing(['embed' => false])->publicRoute();
+    $router->get('/no-links', $linked)->dataProcessing(['links' => false])->publicRoute();
+    $router->get('/default-links', $linked)->publicRoute();
     $router->post('/manual', static fn (): array => ['ok' => true])->publicRoute();
     $router->options('/manual', static fn (): array => [])->publicRoute()
         ->middleware([new CorsMiddleware(new CorsPolicy(['https://writer.example'], ['POST', 'HEAD']))]);
     $router->register();
 });
+// Run the normal WordPress request lifecycle for the native Woo storefront fixtures.
+if (isset($_GET['rest_route'])) {
+    woocommerce_store_api_register_endpoint_data([
+        'endpoint' => \Automattic\WooCommerce\StoreApi\Schemas\V1\CartSchema::IDENTIFIER,
+        'namespace' => 'br-smoke',
+        'data_callback' => static fn (): array => ['gift' => (bool) WC()->session->get('br_smoke_gift', false)],
+        'schema_callback' => static fn (): array => ['gift' => ['type' => 'boolean', 'readonly' => true]],
+        'schema_type' => ARRAY_A,
+    ]);
+    woocommerce_store_api_register_update_callback([
+        'namespace' => 'br-smoke',
+        'callback' => static function (array $data): void {
+            WC()->session->set('br_smoke_gift', ($data['gift'] ?? false) === true);
+        },
+    ]);
+    add_filter('pre_wp_mail', '__return_true');
+    add_filter('pre_http_request', static fn (): WP_Error => new WP_Error('fixture_offline'));
+    require getenv('BR_CORS_WP_PATH') . '/index.php';
+    return;
+}
+
 add_filter('rest_post_dispatch', static function ($response, $server, $request) {
     if ($request->get_param('policy') === 'explicit') {
         $response->header('Access-Control-Allow-Methods', 'GET');

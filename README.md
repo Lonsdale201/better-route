@@ -133,6 +133,25 @@ add_action('rest_api_init', function () {
 });
 ```
 
+### Per-endpoint response processing (WordPress 7.2+)
+
+Use `dataProcessing()` to configure WordPress response processing for a single
+HTTP method on a route. Omit it to keep WordPress defaults. Pass a boolean for
+all three features, or set individual boolean options:
+
+```php
+$router->get('/status', static fn (): array => ['ok' => true])
+    ->publicRoute()
+    ->dataProcessing(['links' => false]);
+```
+
+`fields` controls core's `_fields` filtering, `embed` controls `_embed`, and
+`links` controls serialization of response links. Disabling links also disables
+embedding. Partial settings inherit the remaining core options. A later call
+on the same handler replaces its settings. On earlier WordPress versions the
+dispatcher uses the existing core behavior. Return only data the caller may
+read, including when field filtering is disabled.
+
 ## Resource DSL Examples
 
 ### CPT Resource
@@ -460,7 +479,16 @@ than incorrectly requiring RFC3339 offsets.
 ## WooCommerce HPOS Integration (Optional)
 
 The library can register WooCommerce routes as an optional integration layer.  
-This is **extra support** and does not affect non-Woo projects.
+It exposes merchant operations under the application's own namespace.
+
+For shopper-facing product, cart and checkout flows, use WooCommerce's native
+`/wc/store/v1` endpoints. The Store API owns its guest cart session, cart
+tokens, nonces, CORS headers and checkout lifecycle. Keep cart tokens scoped
+to shopper operations. A headless client can read `GET /wc/store/v1/cart` and
+send the returned `Cart-Token` on subsequent cart and checkout requests.
+WooCommerce 11.3.1 restricts credentialed cross-origin requests to explicitly
+allowed origins. See the [Store API guide](https://developer.woocommerce.com/docs/apis/store-api/)
+and [cart-token documentation](https://developer.woocommerce.com/docs/apis/store-api/cart-tokens/).
 
 ```php
 use BetterRoute\BetterRoute;
@@ -672,7 +700,7 @@ HTTP HEAD and inline 204/304 responses have no documented response body.
 
 GitHub CI runs for pull requests to `main` and again after a push to `main`.
 The quality matrix covers PHP 8.3, 8.4 and 8.5; the native WP/Woo jobs cover PHP
-8.3 and 8.5 with HPOS and CPT. All six checks are required before merging.
+8.3 and 8.5 with HPOS and CPT.
 Jobs use Ubuntu 24.04, bounded timeouts, a read-only repository token and
 Node.js 24 Actions pinned to full commit SHAs. Dependabot proposes weekly Action
 updates. Develop through short-lived PR branches; merged branches are deleted.
@@ -686,9 +714,11 @@ python -m pip install -r tests/openapi/requirements.txt
 python tests/openapi/validate.py /tmp/better-route-openapi.json
 ```
 
-The CI workflow also installs disposable WordPress 6.9.4 / WooCommerce 10.9.4 and runs
-the service/Analytics smoke suites on PHP 8.3 and 8.5, with HPOS and CPT storage.
-Both runtime jobs validate synthetic native responses against the exported schemas.
+The CI workflow installs disposable WordPress 6.9.4 / WooCommerce 10.9.4 and
+WordPress 7.2 / WooCommerce 11.3.1 sites. Each runs the service and Analytics
+suites and validates synthetic native responses against the exported schemas.
+HTTP tests cover REST response processing, CORS, Store API shopping carts,
+guest checkout with a free virtual product and guest order retrieval.
 `BR_OPENAPI_SAMPLE_DIR` optionally captures smoke-only samples outside the webroot;
 use it exclusively with disposable synthetic data. A separate OpenAPI job validates
 empty exports, CPT/table CRUD, authentication contracts and positive/negative inputs.
@@ -732,6 +762,14 @@ performance improvement is claimed. JSON decoding remains a single parse rather
 than adding a redundant `json_validate()` call before `json_decode()`.
 
 ## Changelog
+
+### 2.1.0 — Unreleased
+
+- Configure WordPress 7.2 REST response processing per endpoint with `dataProcessing()`.
+- Respect WordPress 7.2 CORS method filters and bind policies to the selected handler, including overlapping routes and preflight requests.
+- Validate configured CORS origins consistently, including wildcard origins used with credentials.
+- Surface a WooCommerce payment-completion failure to callers of `set_paid`. Check the order and payment provider before retrying.
+- Cover native WooCommerce Store API carts and checkout alongside the existing merchant CRUD and analytics checks.
 
 ### 2.0.0 — 2026-10-20
 

@@ -16,6 +16,38 @@ use RuntimeException;
 
 final class RouterPipelineTest extends TestCase
 {
+    public function testCachedRouteFromVersionTwoRetainsCoreProcessingDefaults(): void
+    {
+        // Serialized by 2.0.0 with a named handler, as in a persistent route cache.
+        $cached = 'O:34:"BetterRoute\Router\RouteDefinition":7:{s:6:"method";s:3:"GET";'
+            . 's:3:"uri";s:7:"/status";s:7:"handler";s:10:"get_status";s:11:"middlewares";a:0:{}'
+            . 's:4:"args";a:0:{}s:18:"permissionCallback";N;s:4:"meta";a:0:{}}';
+        $route = unserialize($cached, ['allowed_classes' => [RouteDefinition::class]]);
+        self::assertInstanceOf(RouteDefinition::class, $route);
+        self::assertNull($route->dataProcessing);
+        self::assertNull($route->withArgs([])->dataProcessing);
+        foreach ([$route, $route->withDataProcessing(false)] as $current) {
+            $restored = unserialize(serialize($current), ['allowed_classes' => [RouteDefinition::class]]);
+            self::assertSame($current->dataProcessing, $restored->dataProcessing);
+        }
+    }
+
+    public function testDataProcessingSurvivesRouteBuilderUpdates(): void
+    {
+        $router = Router::make('better-route', 'v1');
+        $router->get('/ping', static fn (): array => [])->dataProcessing(false)
+            ->args([])->middleware([])->publicRoute()->meta(['tags' => ['status']]);
+        $router->post('/ping', static fn (): array => [])->dataProcessing(false)
+            ->dataProcessing(['embed' => false])->publicRoute();
+        $router->get('/plain', static fn (): array => [])->publicRoute();
+        $dispatcher = new InMemoryDispatcher();
+        $router->register($dispatcher);
+
+        self::assertFalse($dispatcher->registrations[0]['route']->dataProcessing);
+        self::assertSame(['embed' => false], $dispatcher->registrations[1]['route']->dataProcessing);
+        self::assertNull($dispatcher->registrations[2]['route']->dataProcessing);
+    }
+
     public function testCustomDispatcherPreservesTwoArgumentMiddlewareRegistration(): void
     {
         $middleware = new class () implements WordPressRouteMiddlewareInterface {

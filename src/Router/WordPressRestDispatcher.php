@@ -38,6 +38,10 @@ final class WordPressRestDispatcher implements DispatcherInterface
             $definition['args'] = $route->args;
         }
 
+        if ($route->dataProcessing !== null && method_exists(\WP_REST_Server::class, 'resolve_data_processing')) {
+            $definition['data_processing'] = $route->dataProcessing;
+        }
+
         $registered = register_rest_route($namespace, $route->uri, $definition);
         if ($registered === false) {
             throw new RuntimeException(sprintf(
