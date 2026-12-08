@@ -39,6 +39,13 @@ final class RouteBuilder
         return $this;
     }
 
+    /** @param bool|array{fields?: bool, embed?: bool, links?: bool} $settings */
+    public function dataProcessing(bool|array $settings): self
+    {
+        $this->router->setRouteDataProcessing($this->routeIndex, $settings);
+        return $this;
+    }
+
     public function permission(callable $permissionCallback): self
     {
         $this->router->setRoutePermission($this->routeIndex, $permissionCallback);

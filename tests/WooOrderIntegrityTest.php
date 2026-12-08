@@ -68,6 +68,24 @@ final class WooOrderIntegrityTest extends TestCase
         self::assertSame(['save', 'paid', 'save'], $order->trace);
     }
 
+    public function testFailedPaymentCompletionIsReportedToTheCaller(): void
+    {
+        $order = new class () {
+            public function payment_complete(): bool
+            {
+                return false;
+            }
+        };
+        $this->expectException(ApiException::class);
+        $this->expectExceptionMessage('WooCommerce could not complete payment.');
+        (new ReflectionMethod(WooOrderService::class, 'persistPayload'))->invoke(
+            new WooOrderService(),
+            $order,
+            ['set_paid' => true],
+            true
+        );
+    }
+
     public function testStoredFractionalQuantityIsNotTruncated(): void
     {
         $order = new class () {

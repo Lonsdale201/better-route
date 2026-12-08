@@ -8,6 +8,7 @@ use BetterRoute\Http\RequestContext;
 use BetterRoute\Http\Response;
 use BetterRoute\Http\ResponseNormalizer;
 use BetterRoute\Middleware\Pipeline;
+use BetterRoute\Middleware\WordPressEndpointMiddlewareInterface;
 use BetterRoute\Middleware\WordPressRouteMiddlewareInterface;
 use InvalidArgumentException;
 use Throwable;
@@ -162,8 +163,11 @@ final class Router
         $dispatcher ??= new WordPressRestDispatcher();
 
         foreach ($this->routes as $route) {
+            $callback = fn (mixed $request): mixed => $this->dispatch($route, $request);
             foreach ($route->middlewares as $middleware) {
-                if ($middleware instanceof WordPressRouteMiddlewareInterface) {
+                if ($dispatcher instanceof WordPressRestDispatcher && $middleware instanceof WordPressEndpointMiddlewareInterface) {
+                    $middleware->registerWordPressEndpoint($this->baseNamespace(), $route->uri, $callback);
+                } elseif ($middleware instanceof WordPressRouteMiddlewareInterface) {
                     $middleware->registerWordPressRoute($this->baseNamespace(), $route->uri);
                 }
             }
@@ -175,7 +179,7 @@ final class Router
             $dispatcher->register(
                 namespace: $this->baseNamespace(),
                 route: $route,
-                callback: fn (mixed $request): mixed => $this->dispatch($route, $request),
+                callback: $callback,
                 permissionCallback: $permission
             );
         }
@@ -231,6 +235,23 @@ final class Router
         }
 
         $this->routes[$routeIndex] = $route->withArgs($args);
+    }
+
+    /**
+     * @internal used by RouteBuilder
+     * @param bool|array{fields?: bool, embed?: bool, links?: bool} $settings
+     */
+    public function setRouteDataProcessing(int $routeIndex, bool|array $settings): void
+    {
+        $route = $this->routes[$routeIndex] ?? throw new InvalidArgumentException('Invalid route index.');
+        if (is_array($settings)) {
+            foreach ($settings as $key => $value) {
+                if (!in_array($key, ['fields', 'embed', 'links'], true) || !is_bool($value)) {
+                    throw new InvalidArgumentException('Data processing accepts only boolean fields, embed and links options.');
+                }
+            }
+        }
+        $this->routes[$routeIndex] = $route->withDataProcessing($settings);
     }
 
     /**
