@@ -8,6 +8,7 @@ use BetterRoute\Http\RequestContext;
 use BetterRoute\Http\Response;
 use BetterRoute\Http\ResponseNormalizer;
 use BetterRoute\Middleware\Pipeline;
+use BetterRoute\Middleware\WordPressEndpointMiddlewareInterface;
 use BetterRoute\Middleware\WordPressRouteMiddlewareInterface;
 use InvalidArgumentException;
 use Throwable;
@@ -162,8 +163,11 @@ final class Router
         $dispatcher ??= new WordPressRestDispatcher();
 
         foreach ($this->routes as $route) {
+            $callback = fn (mixed $request): mixed => $this->dispatch($route, $request);
             foreach ($route->middlewares as $middleware) {
-                if ($middleware instanceof WordPressRouteMiddlewareInterface) {
+                if ($dispatcher instanceof WordPressRestDispatcher && $middleware instanceof WordPressEndpointMiddlewareInterface) {
+                    $middleware->registerWordPressEndpoint($this->baseNamespace(), $route->uri, $callback);
+                } elseif ($middleware instanceof WordPressRouteMiddlewareInterface) {
                     $middleware->registerWordPressRoute($this->baseNamespace(), $route->uri);
                 }
             }
@@ -175,7 +179,7 @@ final class Router
             $dispatcher->register(
                 namespace: $this->baseNamespace(),
                 route: $route,
-                callback: fn (mixed $request): mixed => $this->dispatch($route, $request),
+                callback: $callback,
                 permissionCallback: $permission
             );
         }

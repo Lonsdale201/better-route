@@ -7,6 +7,7 @@ namespace BetterRoute\Tests;
 use BetterRoute\Http\RequestContext;
 use BetterRoute\Http\Response;
 use BetterRoute\Middleware\MiddlewareInterface;
+use BetterRoute\Middleware\WordPressRouteMiddlewareInterface;
 use BetterRoute\Router\DispatcherInterface;
 use BetterRoute\Router\RouteDefinition;
 use BetterRoute\Router\Router;
@@ -15,6 +16,24 @@ use RuntimeException;
 
 final class RouterPipelineTest extends TestCase
 {
+    public function testCustomDispatcherPreservesTwoArgumentMiddlewareRegistration(): void
+    {
+        $middleware = new class () implements WordPressRouteMiddlewareInterface {
+            /** @var list<string> */
+            public array $registered = [];
+
+            public function registerWordPressRoute(string $namespace, string $route): void
+            {
+                $this->registered = [$namespace, $route];
+            }
+        };
+        $router = Router::make('better-route', 'v1');
+        $router->get('/ping', static fn (): array => [])->publicRoute()->middleware([$middleware]);
+        $router->register(new InMemoryDispatcher());
+
+        self::assertSame(['better-route/v1', '/ping'], $middleware->registered);
+    }
+
     public function testMiddlewareOrderIsGlobalGroupRoute(): void
     {
         $trace = [];

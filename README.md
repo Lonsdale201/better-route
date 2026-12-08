@@ -266,7 +266,10 @@ writers modify the same record.
 
 Attach CORS middleware before `Router::register()`. The WordPress bridge handles
 preflight before the route callback and replaces WordPress core CORS headers for
-matched routes, so the configured allowlist remains authoritative. Origins,
+matched endpoints. GET and POST on the same path can use different policies.
+On WordPress 7.2+, the final allowed methods are the intersection of the
+endpoint policy and the methods WordPress sends after `rest_allowed_cors_methods`.
+An empty intersection omits that header. Earlier WordPress releases use the endpoint policy. Origins,
 methods, and header names are validated against response-header injection.
 
 ### Cache / conditional reads
