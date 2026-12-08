@@ -4,6 +4,18 @@ The Composer package version and your REST namespace version are independent.
 Updating the library does not rename your `myapp/v1` routes. Treat changes to your
 own response schemas and permissions as changes to your application's API contract.
 
+## 2.0.0 to 2.1.0
+
+Existing routes retain their default WordPress response processing. Both
+`dataProcessing()` and `StoreApiCartExtension::register()` are opt-in. The PHP
+minimum remains 8.3, and a `^2.0` Composer constraint accepts this release.
+
+On WordPress 7.2, a site's CORS filter can narrow allowed methods for a Better
+Route endpoint. Use explicit origins for credentialed CORS and remove query
+strings, fragments and user information from configured origins.
+WooCommerce `set_paid` callers now receive `woo_payment_complete_failed` when
+WooCommerce reports failure. Check the order and gateway before retrying.
+
 ## 1.1.2 / 1.1.3 to 2.0.0
 
 The 1.1.3 security maintenance release remains PHP 8.1-compatible and fixes the

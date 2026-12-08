@@ -112,6 +112,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           extensions: mysqli, mbstring, dom
+          ini-values: memory_limit=768M
           coverage: none
           tools: composer:v2, wp-cli
       - name: Install library dependencies

@@ -23,6 +23,7 @@ catalog, _ = request("products", query={"include": str(product)})
 assert [row["id"] for row in catalog] == [product]
 cart, headers = request("cart")
 assert cart["items"] == [] and headers["Nonce"] and headers["Cart-Token"]
+assert cart["extensions"]["br-smoke-read"] == {"enabled": True}
 token = {"Cart-Token": headers["Cart-Token"]}
 origin = "https://shopper.example"
 _, preflight = request("cart/add-item", "OPTIONS", headers={
@@ -45,6 +46,8 @@ assert cart["items"][0]["quantity"] == 2
 other, _ = request("cart")
 assert not other["items"]
 assert other["extensions"]["br-smoke"]["gift"] is False
+reset, _ = request("cart/extensions", "POST", {"namespace": "br-smoke"}, token)
+assert reset["extensions"]["br-smoke"]["gift"] is False
 updated, _ = request("cart/extensions", "POST", {"namespace": "br-smoke", "data": {"gift": True}}, token)
 assert updated["extensions"]["br-smoke"]["gift"] is True
 browser = build_opener(HTTPCookieProcessor(CookieJar())).open

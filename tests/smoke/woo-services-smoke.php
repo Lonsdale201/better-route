@@ -12,6 +12,7 @@ use BetterRoute\Integration\Woo\CouponQueryFilters;
 use BetterRoute\Integration\Woo\CustomerListQuery;
 use BetterRoute\Integration\Woo\CustomerListQueryParser;
 use BetterRoute\Integration\Woo\CustomerRolePolicy;
+use BetterRoute\Integration\Woo\StoreApiCartExtension;
 use BetterRoute\Integration\Woo\WooCouponService;
 use BetterRoute\Integration\Woo\WooCustomerService;
 use BetterRoute\Integration\Woo\WooOrderService;
@@ -103,6 +104,10 @@ try {
     (new WP_User($direct))->add_cap('install_plugins', true);
     (new WP_User($denyCap))->add_cap('manage_options', false);
     wp_set_current_user($admin);
+    foreach (['', '  ', '0'] as $invalidNamespace) {
+        $registration = StoreApiCartExtension::register($invalidNamespace, static fn (): array => [], static fn (): array => []);
+        $check(is_wp_error($registration) && $registration->get_error_code() === 'invalid_cart_extension_namespace', 'Invalid cart namespace rejected');
+    }
     $paymentOrder = wc_create_order();
     if (is_wp_error($paymentOrder)) {
         throw new RuntimeException($paymentOrder->get_error_message());
