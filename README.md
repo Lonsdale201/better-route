@@ -20,7 +20,7 @@ A thin PHP 8.3+ REST routing and resource library for WordPress.
 
 Built for headless and integration-heavy projects where you want a stable, versioned API contract on top of WP.
 
-Version 2.1 requires PHP 8.3+. The [1.1.3 security maintenance release](https://github.com/Lonsdale201/better-route/releases/tag/v1.1.3) retains PHP 8.1 compatibility and includes the same ownership fix. Static analysis uses WordPress 6.9 and WooCommerce 10.9 stubs. WooCommerce is optional. CI tests PHP 8.3–8.5. WordPress 6.9.4 / WooCommerce 10.9.4 and WordPress 7.2 / WooCommerce 11.3.1 run Store API, merchant service, Analytics and wire-schema checks with HPOS and CPT.
+Version 2.2 requires PHP 8.3+. The [1.1.3 security maintenance release](https://github.com/Lonsdale201/better-route/releases/tag/v1.1.3) retains PHP 8.1 compatibility and includes the same ownership fix. Static analysis uses WordPress 6.9 and WooCommerce 10.9 stubs. WooCommerce is optional. CI tests PHP 8.3–8.5. WordPress 6.9.4 / WooCommerce 10.9.4 and WordPress 7.2 / WooCommerce 11.3.1 run Store API, merchant service, Analytics and wire-schema checks with HPOS and CPT.
 
 ## What It Gives You
 
@@ -59,7 +59,7 @@ Version 2.1 requires PHP 8.3+. The [1.1.3 security maintenance release](https://
 Published on [Packagist](https://packagist.org/packages/better-route/better-route) — install with Composer:
 
 ```bash
-composer require better-route/better-route:^2.1
+composer require better-route/better-route:^2.2
 composer check-platform-reqs --no-dev
 ```
 
@@ -788,7 +788,7 @@ using native WordPress Application Passwords.
 
 ## Current Status
 
-Version 2.1.0, PHP 8.3+. See [migration guidance](MIGRATING.md) before updating an existing deployment, especially one using ownership policies, idempotency, custom customer roles or middleware-authenticated WordPress users.
+Version 2.2.0, PHP 8.3+. See [migration guidance](MIGRATING.md) before updating an existing deployment, especially one using ownership policies, idempotency, custom customer roles or middleware-authenticated WordPress users.
 
 ### PHP 8.3 hardening
 
@@ -812,7 +812,7 @@ than adding a redundant `json_validate()` call before `json_decode()`.
 
 ## Changelog
 
-### 2.2.0 (unreleased)
+### 2.2.0 — 2026-12-09
 
 - Default to WooCommerce display metadata for order line items. The service also supports legacy raw entries and hiding item metadata entirely.
 - Restrict merchant order reads and writes to viewable order types, excluding refunds and subscriptions.
