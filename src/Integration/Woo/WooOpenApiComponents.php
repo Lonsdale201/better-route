@@ -68,7 +68,22 @@ final class WooOpenApiComponents
                         'subtotal' => ['type' => 'string'],
                         'meta_data' => [
                             'type' => 'array',
-                            'items' => ['$ref' => '#/components/schemas/MetaDataEntry'],
+                            'description' => 'Display entries by default, legacy entries in raw mode, or an empty array in none mode.',
+                            'items' => [
+                                'oneOf' => [
+                                    [
+                                        'type' => 'object',
+                                        'required' => ['key', 'label', 'value'],
+                                        'properties' => [
+                                            'key' => ['type' => 'string'],
+                                            'label' => ['type' => 'string'],
+                                            'value' => ['type' => 'string', 'description' => 'WooCommerce formatted HTML.'],
+                                        ],
+                                        'additionalProperties' => false,
+                                    ],
+                                    ['$ref' => '#/components/schemas/MetaDataEntry'],
+                                ],
+                            ],
                         ],
                     ],
                     'additionalProperties' => false,

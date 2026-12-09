@@ -13,6 +13,12 @@ use ReflectionMethod;
 
 final class WooOrderIntegrityTest extends TestCase
 {
+    public function testUnknownLineItemMetadataModeIsRejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new WooOrderService(lineItemMeta: 'all');
+    }
+
     public function testAddressChangesCalculateBeforeRequestedStatusIsStaged(): void
     {
         foreach (['billing', 'shipping'] as $address) {

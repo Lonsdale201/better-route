@@ -4,6 +4,12 @@ The Composer package version and your REST namespace version are independent.
 Updating the library does not rename your `myapp/v1` routes. Treat changes to your
 own response schemas and permissions as changes to your application's API contract.
 
+## 2.1.0 to 2.2.0
+
+- Order line-item `meta_data` now defaults to WooCommerce display entries with `key`, `label` and a formatted HTML `value`. For the 2.1 response shape, inject `new WooOrderService(lineItemMeta: 'raw')` into `new WooRouteRegistrar(orderService: $service)`. Choose `'none'` to return an empty array. This setting applies to responses; metadata writes keep their existing format.
+- Order detail, update and delete now return 404 for types outside WooCommerce's order views, refunds and subscriptions. Lists use the same type restrictions.
+- An unfiltered order list now uses registered WooCommerce statuses marked for the admin All view. Request `status=checkout-draft` explicitly to include checkout drafts on their own.
+
 ## 2.0.0 to 2.1.0
 
 Existing routes retain their default WordPress response processing. Both

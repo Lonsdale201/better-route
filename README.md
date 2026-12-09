@@ -481,6 +481,20 @@ than incorrectly requiring RFC3339 offsets.
 The library can register WooCommerce routes as an optional integration layer.  
 It exposes merchant operations under the application's own namespace.
 
+Order line items default to WooCommerce's customer-facing metadata. Each entry
+contains the metadata `key`, a display `label` and a sanitized HTML `value`.
+WooCommerce formatting filters determine what is visible, including ordinary
+plugin fields shown to customers. To hide all item metadata, select `none`.
+To keep the 2.1 response shape, configure the service when registering routes:
+
+```php
+use BetterRoute\Integration\Woo\WooOrderService;
+use BetterRoute\Integration\Woo\WooRouteRegistrar;
+
+$orders = new WooOrderService(lineItemMeta: 'raw');
+(new WooRouteRegistrar(orderService: $orders))->register('myapp/v1');
+```
+
 For shopper-facing product, cart and checkout flows, use WooCommerce's native
 `/wc/store/v1` endpoints. The Store API owns its guest cart session, cart
 tokens, nonces, CORS headers and checkout lifecycle. Keep cart tokens scoped
@@ -797,6 +811,12 @@ performance improvement is claimed. JSON decoding remains a single parse rather
 than adding a redundant `json_validate()` call before `json_decode()`.
 
 ## Changelog
+
+### 2.2.0 (unreleased)
+
+- Default to WooCommerce display metadata for order line items. The service also supports legacy raw entries and hiding item metadata entirely.
+- Restrict merchant order reads and writes to viewable order types, excluding refunds and subscriptions.
+- Use admin-visible order statuses for the default list. Checkout drafts remain available through an explicit status filter.
 
 ### 2.1.0 — 2026-12-09
 

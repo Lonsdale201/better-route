@@ -29,6 +29,16 @@ if (!defined('WP_CLI') || !WP_CLI || !class_exists(WC_Coupon::class)) {
 require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 require_once __DIR__ . '/OpenApiSamples.php';
 require_once ABSPATH . 'wp-admin/includes/user.php';
+
+// Model a viewable subscription type when the commercial extension is absent.
+final class SubscriptionOrderFixture extends \WC_Order
+{
+    public function get_type(): string
+    {
+        return 'shop_subscription';
+    }
+}
+
 $prefix = 'brwoo_' . bin2hex(random_bytes(5)) . '_';
 $originalUser = get_current_user_id();
 $users = $posts = [];
@@ -281,6 +291,86 @@ try {
         return rest_do_request($request);
     };
     $samples = [];
+    $item = new \WC_Order_Item_Product();
+    $item->set_name('Gift');
+    $item->add_meta_data('gift_note', 'Visible note');
+    $item->add_meta_data('integration_payload', ['internal' => 'detail']);
+    $item->add_meta_data('_private_note', 'hidden');
+    $order->add_item($item);
+    $order->save();
+    $formatGift = static fn ($value, $meta) => $meta->key === 'gift_note' ? 'Formatted note' : $value;
+    add_filter('woocommerce_order_item_display_meta_value', $formatGift, 10, 2);
+    try {
+        $response = $native('orders/' . $order->get_id(), ['fields' => 'line_items']);
+        $display = $response->get_data()['data']['line_items'][0]['meta_data'];
+        $same(['gift_note'], array_column($display, 'key'), 'Display omits protected and structured raw metadata');
+        $same(['key', 'label', 'value'], array_keys($display[0]), 'Display shape');
+        $same('Formatted note', trim(wp_strip_all_tags($display[0]['value'])), 'Woo formatter supplies the displayed value');
+        $samples[] = ['schema' => 'WooOrderResponse', 'value' => $response->get_data()];
+        foreach (['raw', 'none'] as $mode) {
+            $data = (new WooOrderService(lineItemMeta: $mode))->get($order->get_id(), ['line_items']);
+            $meta = $data['line_items'][0]['meta_data'];
+            if ($mode === 'raw') {
+                $same(['gift_note' => 'Visible note', 'integration_payload' => ['internal' => 'detail']], array_column($meta, 'value', 'key'), 'Raw preserves legacy entries');
+                $check(isset($meta[0]['id']), 'Raw includes stored metadata IDs');
+            } else {
+                $same([], $meta, 'None hides all line-item metadata');
+            }
+            $samples[] = ['schema' => 'WooOrderResponse', 'value' => ['data' => $data]];
+        }
+    } finally {
+        remove_filter('woocommerce_order_item_display_meta_value', $formatGift, 10);
+    }
+
+    $draftOrder = wc_create_order(['customer_id' => $subscriber, 'status' => 'checkout-draft']);
+    $orders[] = $draftOrder;
+    $filter = ['customer_id' => $subscriber, 'fields' => 'id'];
+    $visible = $native('orders', $filter)->get_data();
+    $same([$order->get_id()], array_column($visible['data'], 'id'), 'Default status excludes checkout draft');
+    $same(1, $visible['meta']['total'], 'Default status excludes draft from total');
+    $drafts = $native('orders', $filter + ['status' => 'checkout-draft'])->get_data();
+    $same([$draftOrder->get_id()], array_column($drafts['data'], 'id'), 'Explicit checkout draft remains visible');
+
+    $refund = new \WC_Order_Refund();
+    $refund->set_parent_id($order->get_id());
+    $refundId = $refund->save();
+    $orders[] = $refund;
+    $protectedOrders = [$refundId => 'shop_order_refund'];
+    if (!post_type_exists('shop_subscription')) {
+        $check(wc_register_order_type('shop_subscription', ['class_name' => SubscriptionOrderFixture::class]), 'Register viewable subscription fixture');
+        $subscription = new SubscriptionOrderFixture();
+        $subscription->set_status('completed');
+        $orders[] = $subscription;
+        $protectedOrders[$subscription->save()] = 'shop_subscription';
+    }
+    foreach ($protectedOrders as $id => $type) {
+        foreach (['GET', 'PATCH', 'DELETE'] as $method) {
+            $request = new \WP_REST_Request($method, '/br-schema/v1/woo/orders/' . $id);
+            if ($method === 'PATCH') {
+                $request->set_body_params(['customer_note' => 'must not be written']);
+            }
+            $same(404, rest_do_request($request)->get_status(), $method . ' rejects ' . $type);
+        }
+        $same($type, wc_get_order($id)->get_type(), 'Rejected order survives');
+        $check(!in_array($id, array_column($native('orders', ['status' => 'completed'])->get_data()['data'], 'id'), true), 'Explicit order status cannot include ' . $type);
+    }
+
+    $noOrderViews = static fn ($types, $for) => $for === 'view-orders' ? [] : $types;
+    add_filter('wc_order_types', $noOrderViews, 10, 2);
+    try {
+        $same(0, $native('orders')->get_data()['meta']['total'], 'Empty type list cannot broaden the query');
+        $same(404, $native('orders/' . $order->get_id())->get_status(), 'An order removed from views is no longer readable');
+    } finally {
+        remove_filter('wc_order_types', $noOrderViews, 10);
+    }
+
+    $noStatuses = static fn (): array => [];
+    add_filter('wc_order_statuses', $noStatuses);
+    try {
+        $same(0, $native('orders')->get_data()['meta']['total'], 'Empty default status set cannot broaden the query');
+    } finally {
+        remove_filter('wc_order_statuses', $noStatuses);
+    }
     foreach (['customers' => 'WooCustomer', 'coupons' => 'WooCoupon', 'orders' => 'WooOrder', 'products' => 'WooProduct'] as $resource => $schema) {
         $response = $native($resource);
         $same(200, $response->get_status(), 'Native ' . $resource . ' with configured pagination above 1000');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace BetterRoute\Integration\Woo;
 
 use BetterRoute\Http\ApiException;
+use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
@@ -79,6 +80,13 @@ final class WooOrderService
         'set_paid',
     ];
 
+    public function __construct(private readonly string $lineItemMeta = 'display')
+    {
+        if (!in_array($lineItemMeta, ['display', 'raw', 'none'], true)) {
+            throw new InvalidArgumentException('lineItemMeta must be display, raw or none.');
+        }
+    }
+
     /**
      * @return list<string>
      */
@@ -116,6 +124,11 @@ final class WooOrderService
         $this->assertWooFunctions();
 
         $args = [
+            'type' => $this->visibleOrderTypes(),
+            'status' => $query->status !== [] ? $query->status : array_values(array_intersect(
+                array_keys(wc_get_order_statuses()),
+                get_post_stati(['show_in_admin_all_list' => true])
+            )),
             'paginate' => true,
             'limit' => $query->perPage,
             'page' => $query->page,
@@ -124,8 +137,9 @@ final class WooOrderService
             'order' => $query->sortDirection,
         ];
 
-        if ($query->status !== []) {
-            $args['status'] = $query->status;
+        // An empty Woo query constraint can fall back to the full set.
+        if ($args['type'] === [] || $args['status'] === []) {
+            return ['items' => [], 'total' => 0, 'page' => $query->page, 'perPage' => $query->perPage];
         }
 
         if ($query->customerId !== null) {
@@ -174,8 +188,8 @@ final class WooOrderService
     {
         $this->assertWooFunctions();
 
-        $order = wc_get_order($id);
-        if (!is_object($order)) {
+        $order = $this->findOrder($id);
+        if ($order === null) {
             return null;
         }
 
@@ -220,8 +234,8 @@ final class WooOrderService
     {
         $this->assertWooFunctions();
 
-        $order = wc_get_order($id);
-        if (!is_object($order)) {
+        $order = $this->findOrder($id);
+        if ($order === null) {
             return null;
         }
 
@@ -300,8 +314,8 @@ final class WooOrderService
     {
         $this->assertWooFunctions();
 
-        $order = wc_get_order($id);
-        if (!is_object($order) || !method_exists($order, 'delete')) {
+        $order = $this->findOrder($id);
+        if ($order === null || !method_exists($order, 'delete')) {
             return false;
         }
 
@@ -781,11 +795,45 @@ final class WooOrderService
                 'quantity' => method_exists($item, 'get_quantity') ? $item->get_quantity() + 0 : 0,
                 'subtotal' => method_exists($item, 'get_subtotal') ? (string) $item->get_subtotal() : '0',
                 'total' => method_exists($item, 'get_total') ? (string) $item->get_total() : '0',
-                'meta_data' => method_exists($item, 'get_meta_data') ? MetaDataHelper::serialize($item->get_meta_data()) : [],
+                'meta_data' => $this->lineItemMetadata($item),
             ];
         }
 
         return $result;
+    }
+
+    /** @return list<string> */
+    private function visibleOrderTypes(): array
+    {
+        // Woo registers refunds as viewable. Refunds and subscriptions have separate lifecycles.
+        return array_values(array_diff(wc_get_order_types('view-orders'), ['shop_order_refund', 'shop_subscription']));
+    }
+
+    private function findOrder(int $id): ?object
+    {
+        $order = $id > 0 ? wc_get_order($id) : false;
+        return $order && in_array($order->get_type(), $this->visibleOrderTypes(), true) ? $order : null;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function lineItemMetadata(object $item): array
+    {
+        if ($this->lineItemMeta === 'raw' && method_exists($item, 'get_meta_data')) {
+            return MetaDataHelper::serialize($item->get_meta_data());
+        }
+        if ($this->lineItemMeta !== 'display' || !method_exists($item, 'get_formatted_meta_data')) {
+            return [];
+        }
+
+        $entries = [];
+        foreach ($item->get_formatted_meta_data() as $meta) {
+            $entries[] = [
+                'key' => (string) $meta->key,
+                'label' => wp_strip_all_tags((string) $meta->display_key),
+                'value' => wp_kses_post((string) $meta->display_value),
+            ];
+        }
+        return $entries;
     }
 
     private function mapSortField(string $field): string
