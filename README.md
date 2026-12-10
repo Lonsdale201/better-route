@@ -12,7 +12,7 @@
   <a href="https://packagist.org/packages/better-route/better-route"><img alt="PHP version" src="https://img.shields.io/packagist/dependency-v/better-route/better-route/php?logo=php&logoColor=white&color=777BB4"></a>
   <a href="https://packagist.org/packages/better-route/better-route/stats"><img alt="Packagist installs" src="https://img.shields.io/packagist/dt/better-route/better-route?label=installs&logo=packagist&logoColor=white&color=F28D1A"></a>
   <a href="https://github.com/Lonsdale201/better-route/releases"><img alt="Release downloads" src="https://img.shields.io/github/downloads/Lonsdale201/better-route/total?label=release%20downloads&logo=github&color=1F6FEB"></a>
-  <a href="https://github.com/Lonsdale201/better-route/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Lonsdale201/better-route?logo=github&label=stars&color=E3B341"></a>
+  <a href="https://github.com/Lonsdale201/better-route"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Lonsdale201/better-route?logo=github&label=stars&color=E3B341"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/packagist/l/better-route/better-route?color=blue"></a>
 </p>
 
@@ -20,7 +20,7 @@ A thin PHP 8.3+ REST routing and resource library for WordPress.
 
 Built for headless and integration-heavy projects where you want a stable, versioned API contract on top of WP.
 
-Version 2.2 requires PHP 8.3+. The [1.1.3 security maintenance release](https://github.com/Lonsdale201/better-route/releases/tag/v1.1.3) retains PHP 8.1 compatibility and includes the same ownership fix. Static analysis uses WordPress 6.9 and WooCommerce 10.9 stubs. WooCommerce is optional. CI tests PHP 8.3–8.5. WordPress 6.9.4 / WooCommerce 10.9.4 and WordPress 7.2 / WooCommerce 11.3.1 run Store API, merchant service, Analytics and wire-schema checks with HPOS and CPT.
+Version 2.2 requires PHP 8.3+. The [1.1.3 security maintenance release](https://github.com/Lonsdale201/better-route/releases/tag/v1.1.3) retains PHP 8.1 compatibility and includes the URL-bound ownership fix from 2.0. Static analysis uses WordPress 6.9 and WooCommerce 10.9 stubs. WooCommerce is optional. CI tests PHP 8.3–8.5. WordPress 6.9.4 / WooCommerce 10.9.4 and WordPress 7.2 / WooCommerce 11.3.1 run Store API, merchant service, Analytics and wire-schema checks with HPOS and CPT.
 
 ## What It Gives You
 
@@ -59,13 +59,19 @@ Version 2.2 requires PHP 8.3+. The [1.1.3 security maintenance release](https://
 Published on [Packagist](https://packagist.org/packages/better-route/better-route) — install with Composer:
 
 ```bash
-composer require better-route/better-route:^2.2
+composer require "better-route/better-route:^2.2"
+composer show better-route/better-route
 composer check-platform-reqs --no-dev
 ```
 
 Only add a VCS repository (pointing at this GitHub repo) if you need to track an unreleased branch or a fork. For local development you can still use a path repository + symlink.
 
-Read [migration guidance](MIGRATING.md) before changing an existing 1.x constraint.
+Use Composer to check the installed version. In the 2.2.0 release, the legacy
+`BetterRoute\Support\Version::VERSION` constant still reports `1.1.1`.
+
+The examples assume your WordPress plugin or application has loaded Composer's
+`vendor/autoload.php`. Read the [migration guide](MIGRATING.md) when upgrading an
+existing integration, including the 2.1 to 2.2 change to order line-item metadata.
 Public, portable consumer skills are available in
 [wp-agent-skills/better-route](https://github.com/Lonsdale201/wp-agent-skills/tree/main/better-route).
 
@@ -95,6 +101,9 @@ checks that must happen after authorization.
 
 ## Router + Middleware Example
 
+Configure `JWT_SECRET` from your trusted HS256 issuer before using this example.
+Each endpoint requires its own token scope.
+
 ```php
 use BetterRoute\Router\Router;
 use BetterRoute\Middleware\Jwt\JwtAuthMiddleware;
@@ -108,23 +117,16 @@ add_action('rest_api_init', function () {
         expectedAudience: 'better-route'
     );
 
-    $router = Router::make('better-route', 'v1')
-        ->middlewareFactory(function (string $class) use ($jwt) {
-            if ($class === JwtAuthMiddleware::class) {
-                return new JwtAuthMiddleware($jwt, ['content:*'], new WpClaimsUserMapper());
-            }
-
-            return null;
-        });
-
-    $router->group('/secure', function (Router $r): void {
-        $r->middleware([JwtAuthMiddleware::class]);
-
+    $router = Router::make('better-route', 'v1');
+    $mapper = new WpClaimsUserMapper();
+    $router->group('/secure', static function (Router $r) use ($jwt, $mapper): void {
         $r->get('/me', fn () => ['ok' => true])
+            ->middleware([new JwtAuthMiddleware($jwt, ['profile:read'], $mapper)])
             ->protectedByMiddleware('bearerAuth')
             ->meta(['operationId' => 'secureMe', 'tags' => ['Auth']]);
 
         $r->post('/articles', fn () => ['created' => true])
+            ->middleware([new JwtAuthMiddleware($jwt, ['content:write'], $mapper)])
             ->protectedByMiddleware('bearerAuth')
             ->meta(['operationId' => 'secureCreateArticle', 'tags' => ['Auth']]);
     });
@@ -136,7 +138,7 @@ add_action('rest_api_init', function () {
 ### Per-endpoint response processing (WordPress 7.2+)
 
 Use `dataProcessing()` to configure WordPress response processing for a single
-HTTP method on a route. Omit it to keep WordPress defaults. Pass a boolean for
+HTTP method on a route. Add this to your router before calling `register()`. Omit it to keep WordPress defaults. Pass a boolean for
 all three features, or set individual boolean options:
 
 ```php
@@ -158,7 +160,6 @@ read, including when field filtering is disabled.
 
 ```php
 use BetterRoute\Resource\Resource;
-use BetterRoute\Resource\ResourcePolicy;
 
 add_action('rest_api_init', function () {
     Resource::make('articles')
@@ -206,8 +207,12 @@ a query-level CPT filter/repository condition instead of a per-item callback.
 
 ### Custom Table Resource
 
+This example assumes the application has created the site-prefixed `ai_raw_articles`
+table with the primary key and columns listed below.
+
 ```php
 use BetterRoute\Resource\Resource;
+use BetterRoute\Resource\ResourcePolicy;
 
 add_action('rest_api_init', function () {
     Resource::make('raw-articles')
@@ -273,8 +278,8 @@ store uses a per-reservation lease token, creates/migrates its table through
 `installSchema()`, and never deserializes arbitrary classes. `ArrayAtomicIdempotencyStore`
 is for tests only.
 
-The default optimistic-lock critical section serializes Better Route writes with
-a MySQL advisory lock. Writers outside this protocol can still race; use the same
+The default optimistic-lock critical section serializes cooperating writes for the
+same lock key with a MySQL advisory lock when an expected version is supplied. Writers outside this protocol can still race; use the same
 lock or enforce the version in a storage-level conditional `UPDATE` when external
 writers modify the same record.
 
@@ -283,7 +288,9 @@ writers modify the same record.
 - `BetterRoute\Middleware\Cors\CorsMiddleware`
 - `BetterRoute\Middleware\Cors\CorsPolicy`
 
-Attach CORS middleware before `Router::register()`. The WordPress bridge handles
+Attach a `CorsMiddleware` instance before declaring routes that inherit it from a
+router or group. For a route-specific policy, attach the instance to the route
+builder before `Router::register()`. The WordPress bridge handles
 preflight before the route callback and replaces WordPress core CORS headers for
 matched endpoints. GET and POST on the same path can use different policies.
 On WordPress 7.2+, the final allowed methods are the intersection of the
@@ -295,6 +302,9 @@ methods, and header names are validated against response-header injection.
 
 - `BetterRoute\Middleware\Cache\CachingMiddleware`
 - `BetterRoute\Middleware\Cache\ETagMiddleware`
+
+For protected responses, run authentication and access checks before a cache lookup.
+A cache hit returns the stored response immediately.
 
 ### Rate limiting
 
@@ -332,8 +342,7 @@ metric sink failures are best-effort and never change the API response.
 Export route/resource contracts as OpenAPI 3.1 JSON and optionally expose the document
 as a protected REST endpoint. CI validates serialized documents and representative DTOs,
 including native WooCommerce responses, against their schemas. The runtime library
-has no validator dependency. Stable 1.1.2 keeps its PHP 8.1 minimum; this development
-branch requires PHP 8.3.
+has no validator dependency.
 
 Applications supply custom handler schemas and actual authentication schemes. Named
 WordPress captures (including balanced nested groups) become path parameters; regex
@@ -342,88 +351,58 @@ Exclude such routes with `meta.openapi.include = false`.
 
 ### Manual export from contracts
 
+This example describes a public ping and an admin status endpoint. The admin
+route checks the WordPress capability at runtime. Its OpenAPI metadata describes
+Application Password authentication over HTTPS for API clients.
+
 ```php
 use BetterRoute\OpenApi\OpenApiExporter;
-use BetterRoute\BetterRoute;
+use BetterRoute\Router\Router;
 
-$contracts = array_merge(
-    $router->contracts(true),
-    $articlesResource->contracts(true)
-);
+$router = Router::make('myapp', 'v1');
+$router->get('/ping', static fn (): array => ['pong' => true])
+    ->publicRoute()
+    ->meta(['operationId' => 'ping']);
+$router->get('/admin/status', static fn (): array => ['ok' => true])
+    ->permission(static fn (): bool => current_user_can('manage_options'))
+    ->meta(['operationId' => 'adminStatus', 'security' => [['applicationPassword' => []]]]);
 
-$openApi = (new OpenApiExporter())->export($contracts, [
-    'title' => 'better-route API',
-    'version' => 'v1.1.0',
+$options = [
+    'title' => 'My application API',
+    'version' => '1.0.0', // Version of this application's API.
     'serverUrl' => '/wp-json',
     'strictSchemas' => true,
-    'components' => array_replace_recursive(
-        BetterRoute::wooOpenApiComponents(),
-        [
-            'schemas' => [
-                // Your non-Woo schemas can be merged here
-            ],
-        ]
-    ),
-    // Reusable security definitions, merged into components.securitySchemes
     'securitySchemes' => [
-        'bearerAuth' => [
-            'type' => 'http',
-            'scheme' => 'bearer',
-            'bearerFormat' => 'JWT',
-        ],
-        'cookieNonce' => [
-            'type' => 'apiKey',
-            'in' => 'header',
-            'name' => 'X-WP-Nonce',
-        ],
+        'applicationPassword' => ['type' => 'http', 'scheme' => 'basic'],
     ],
-    // Document-level default security; per-route meta['security'] overrides.
-    'globalSecurity' => [
-        ['bearerAuth' => []],
-    ],
-]);
+];
+$document = (new OpenApiExporter())->export($router->contracts(true), $options);
 ```
 
-Per-route overrides live in route `meta`:
-
-```php
-$router->get('/public/ping', fn () => ['pong' => true])
-    ->publicRoute()
-    ->meta([
-        'operationId' => 'publicPing',
-        'security' => [],            // explicit no-auth (overrides globalSecurity)
-    ]);
-
-$router->post('/admin/reset', fn () => ['ok' => true])
-    ->protectedByMiddleware('bearerAuth')
-    ->meta([
-        'operationId' => 'adminReset',
-        'security' => [['bearerAuth' => ['admin:write']]],
-    ]);
-```
+For a combined document, collect your routers and registered Resource instances
+with `OpenApiRouteRegistrar::contractsFromSources()`. Supply the schemas referenced
+by your Resources in `components.schemas`. For Woo merchant contracts, include
+`BetterRoute::wooOpenApiComponents()`.
 
 ### Register `openapi.json` endpoint
+
+Reuse the router and options above. When serving the document on demand, omit the
+eager `$document = ...` export and register the endpoint in the same plugin file:
 
 ```php
 use BetterRoute\OpenApi\OpenApiRouteRegistrar;
 
-OpenApiRouteRegistrar::register(
-    restNamespace: 'better-route/v1',
-    contractsProvider: static fn (): array => OpenApiRouteRegistrar::contractsFromSources([
-        $router,
-        $articlesResource,
-    ]),
-    options: [
-        'title' => 'better-route API',
-        'version' => 'v1.1.0',
-        'serverUrl' => '/wp-json',
-        // Defaults to manage_options when omitted.
-        'permissionCallback' => static fn (): bool => current_user_can('manage_options'),
-    ]
-);
+add_action('rest_api_init', static function () use ($router, $options): void {
+    $router->register();
+    OpenApiRouteRegistrar::register(
+        restNamespace: 'myapp/v1',
+        contractsProvider: static fn (): array => $router->contracts(true),
+        options: $options
+    );
+});
 ```
 
-Result endpoint: `GET /wp-json/better-route/v1/openapi.json`
+Result endpoint: `GET /wp-json/myapp/v1/openapi.json` (requires `manage_options` by default).
 
 Executable route `args` are exported automatically as path/query parameters;
 explicit `meta.parameters` entries override derived entries with the same name and
@@ -454,18 +433,23 @@ publishes included application metadata.
 
 ### Analytics contracts
 
-Analytics endpoints remain explicitly registered by the application. Attach the
-report-specific helper to document supported parameters and bounded response DTOs:
+Analytics endpoints are registered by the application. Attach the report-specific
+helper to document its parameters and response schema:
 
 ```php
 use BetterRoute\Integration\Woo\WooAnalyticsOpenApi;
 use BetterRoute\Integration\Woo\WooAnalyticsService;
+use BetterRoute\Router\Router;
 
-$analytics = new WooAnalyticsService();
-$router->get('/analytics/orders/stats', fn ($request) => $analytics->report('orders/stats', $request))
-    ->args(WooAnalyticsOpenApi::args('orders/stats'))
-    ->meta(WooAnalyticsOpenApi::meta('orders/stats'))
-    ->permission(fn () => current_user_can('view_woocommerce_reports'));
+add_action('rest_api_init', static function (): void {
+    $analytics = new WooAnalyticsService();
+    $router = Router::make('myapp', 'v1');
+    $router->get('/analytics/orders/stats', fn ($request) => $analytics->report('orders/stats', $request))
+        ->args(WooAnalyticsOpenApi::args('orders/stats'))
+        ->meta(WooAnalyticsOpenApi::meta('orders/stats'))
+        ->permission(fn () => current_user_can('view_woocommerce_reports'));
+    $router->register();
+});
 ```
 
 Merge `BetterRoute::wooOpenApiComponents()` into export options; it includes all 12
@@ -491,9 +475,16 @@ To keep the 2.1 response shape, configure the service when registering routes:
 use BetterRoute\Integration\Woo\WooOrderService;
 use BetterRoute\Integration\Woo\WooRouteRegistrar;
 
-$orders = new WooOrderService(lineItemMeta: 'raw');
-(new WooRouteRegistrar(orderService: $orders))->register('myapp/v1');
+add_action('rest_api_init', static function (): void {
+    $orders = new WooOrderService(lineItemMeta: 'raw');
+    (new WooRouteRegistrar(orderService: $orders))->register('myapp/v1');
+});
 ```
+
+Order lists and totals default to the WooCommerce statuses marked for the admin
+All view. Request `status=checkout-draft` to retrieve drafts explicitly. Lists and
+ID-based operations exclude refunds, subscriptions and types outside WooCommerce
+order views. Reads, updates and deletes return 404 for those IDs.
 
 For shopper-facing product, cart and checkout flows, use WooCommerce's native
 `/wc/store/v1` endpoints. The Store API owns its guest cart session, cart
@@ -544,7 +535,7 @@ use BetterRoute\BetterRoute;
 
 add_action('rest_api_init', function () {
     $woo = BetterRoute::wooRouteRegistrar()->register('better-route/v1', [
-        'requireHpos' => true, // HPOS-only guard
+        'requireHpos' => true, // Default. Set false to also serve orders with legacy storage.
         'basePath' => 'woo',
         'deleteMode' => 'trash', // force|trash for orders/products/coupons
         'idempotency' => [
@@ -552,7 +543,7 @@ add_action('rest_api_init', function () {
             'requireKey' => true,
             'ttlSeconds' => 600,
             // optional:
-            // 'resources' => ['orders' => true, 'products' => true],
+            // 'resources' => ['products' => false], // Omitted resource flags default to true.
             // 'store' => new CustomIdempotencyStore(),
         ],
         'permissions' => [
@@ -592,19 +583,18 @@ add_action('rest_api_init', function () {
 });
 ```
 
-Registered endpoints under `/wp-json/<vendor>/<version>/woo`:
+Under `/wp-json/better-route/v1/woo`, this configuration exposes full CRUD for
+orders and products, list/get for customers, and no coupon routes. Omitting
+`actions` enables all five actions for each resource. Updates accept PUT and PATCH.
 
-- orders: `list`, `get`, `create`, `update` (`PUT`/`PATCH`), `delete`
-- products: `list`, `get`, `create`, `update` (`PUT`/`PATCH`), `delete`
-- customers: `list`, `get`, `create`, `update` (`PUT`/`PATCH`), `delete`
-- coupons: `list`, `get`, `create`, `update` (`PUT`/`PATCH`), `delete`
+With idempotency enabled for a resource, create (POST) and update (PUT/PATCH)
+accept `Idempotency-Key`. A completed identical request replays its saved response.
+A missing required key or an invalid key returns 400 (`idempotency_key_required`
+or `idempotency_key_invalid`). A different payload under the same key, or a request
+still in progress, returns 409 (`idempotency_conflict` or `idempotency_in_progress`).
+DELETE is outside this middleware.
 
-When idempotency is enabled, write routes document and accept `Idempotency-Key` header, and may return:
-
-- `409` for `idempotency_conflict`
-- `400` for `idempotency_key_required` (if `requireKey=true`)
-
-Without an explicit store the Woo registrar installs and uses the lease-aware wpdb
+In WordPress, without an explicit store the Woo registrar installs and uses the lease-aware wpdb
 atomic store. A schema/install failure is reported instead of degrading to a
 request-local store. A versioned WordPress option prevents repeated DDL/schema
 checks after a successful install or migration. Product `price` is read-only;
@@ -674,19 +664,25 @@ most 1000 distinct legacy values per query and reports
 
 `BetterRoute::wooAnalyticsService()->report($report, $request)` is a read-only wrapper
 over fixed native `wc-analytics` reports. Register only the reports your application
-needs, inside `rest_api_init`, with your existing authentication middleware:
+needs. This example uses the current WordPress user's report capability, including
+when the client authenticates with an Application Password.
 
 ```php
-$analytics = BetterRoute::wooAnalyticsService();
-$router = BetterRoute::router('myapp', 'v1');
-$router->get('/analytics/revenue', static function ($request) use ($analytics) {
-    return new \BetterRoute\Http\Response(
-        $analytics->report('revenue/stats', $request),
-        200,
-        ['Cache-Control' => 'private, no-store']
-    );
-})->permission(static fn (): bool => current_user_can('view_woocommerce_reports'));
-$router->register();
+use BetterRoute\BetterRoute;
+use BetterRoute\Http\Response;
+
+add_action('rest_api_init', static function (): void {
+    $analytics = BetterRoute::wooAnalyticsService();
+    $router = BetterRoute::router('myapp', 'v1');
+    $router->get('/analytics/revenue', static function ($request) use ($analytics) {
+        return new Response(
+            $analytics->report('revenue/stats', $request),
+            200,
+            ['Cache-Control' => 'private, no-store']
+        );
+    })->permission(static fn (): bool => current_user_can('view_woocommerce_reports'));
+    $router->register();
+});
 ```
 
 Reports: `revenue/stats`, `orders/stats`, `products`, `products/stats`, `categories`,
@@ -697,8 +693,9 @@ product permissions. It performs no HTTP loopback, user elevation, imports or wr
 caching. Authentication must establish the native WP user; route intent alone does
 not authenticate anyone. Add application rate limits for staff reporting workloads.
 
-Queries use ISO8601 `after`/`before` datetimes, defaulting to the last seven days in
-the shop timezone. Explicit offsets are converted to that timezone. Windows are
+For reports with a date window, `after` and `before` accept `YYYY-MM-DDTHH:MM:SS`
+with an optional `Z` or `±HH:MM` offset and no fractional seconds. The default
+window is the last seven days in the shop timezone. Offsets are converted to that timezone. Windows are
 ordered and at most 366 days, or 31 days for hourly intervals. `page` is 1..10000 and
 `per_page` is 1..100. `interval` is hour/day/week/month/quarter/year only where the
 native report supports it. `orderby`/`order` and `segmentby` use fixed report-specific
@@ -916,7 +913,7 @@ WooCommerce:
 
 ### 0.6.0
 
-Security and auth primitives for integration-heavy REST APIs. Full details and usage examples live in the docs: [Release notes — v0.6.0](https://lonsdale201.github.io/better-docs/docs/better-route/release-notes/v0.6.0).
+Security and auth primitives for integration-heavy REST APIs. Full details and usage examples live in the docs: [Release notes — v0.6.0](https://lonsdale201.github.io/better-docs/docs/better-route/release-notes/v0.6.0/).
 
 - Added `Rs256JwksJwtVerifier` for `RS256` and `ES256` JWTs backed by JWKS, with strict JOSE `kid` matching, explicit algorithm allowlisting, issuer/audience/time claim validation, and rejection of `none`/`HS*` algorithms.
 - Added `JwksProviderInterface`, `HttpJwksProvider`, and `StaticJwksProvider`. HTTP fetches require `https`, use `sslverify => true`, cache through transients, strip private JWK fields defensively, and support `better_route/jwks_refresh` cache invalidation.
